@@ -94,10 +94,31 @@
     return v.toFixed(2);
   }
 
+  // Which controls map to each standard, read from each row's data-fw
+  // ("eo ssdf slsa"), which the page build fills from the control's mappings.
+  var fwControls = {};
+  [].forEach.call(root.querySelectorAll("[data-control]"), function (li) {
+    (li.getAttribute("data-fw") || "").split(/\s+/).forEach(function (key) {
+      if (!key) return;
+      if (!fwControls[key]) fwControls[key] = {};
+      fwControls[key][li.getAttribute("data-control")] = true;
+    });
+  });
+
+  // Controls in a practice, or only those that map to standard fw ("all" or
+  // no fw means every control).
+  function practiceControls(slug, fw) {
+    var items = [].slice.call(panels[slug].querySelectorAll("[data-control]"));
+    if (!fw || fw === "all") return items;
+    var set = fwControls[fw] || {};
+    return items.filter(function (li) { return set[li.getAttribute("data-control")]; });
+  }
+
   // { avg: number|null, scored: n, total: n, flags: [bool] } for one practice;
-  // flags says which controls (in page order) are scored.
-  function practiceStats(slug) {
-    var items = panels[slug].querySelectorAll("[data-control]");
+  // flags says which controls (in page order) are scored. With fw, only the
+  // controls that map to that standard count, and total is how many map.
+  function practiceStats(slug, fw) {
+    var items = practiceControls(slug, fw);
     var sum = 0;
     var scored = 0;
     var flags = [].map.call(items, function (li) {
@@ -184,6 +205,131 @@
 
   // ---- radar ------------------------------------------------------------
 
+  // The radar shows up to MAX_SLOTS lines. Each line is "all" (every control)
+  // or a standard's key, and then averages only the controls that map to it.
+  var MAX_SLOTS = 3;
+  var slots = ["all"];
+  var slotTpl = document.getElementById("sa-radar-slot");
+  var slotList = document.getElementById("sa-radar-slots");
+  var addBtn = document.getElementById("sa-radar-add");
+  var fwNames = {};
+  var fwOrder = [];
+  [].forEach.call(slotTpl.content.querySelectorAll("option"), function (o) {
+    fwNames[o.value] = o.textContent.trim();
+    fwOrder.push(o.value);
+  });
+
+  function cleanSlots(list) {
+    var out = [];
+    list.forEach(function (k) {
+      if (out.length < MAX_SLOTS && Object.prototype.hasOwnProperty.call(fwNames, k) && out.indexOf(k) === -1) out.push(k);
+    });
+    return out.length ? out : ["all"];
+  }
+
+  // Averages over every scored control the line covers, across all practices.
+  function lineStats(fw) {
+    var sum = 0;
+    var scored = 0;
+    var total = 0;
+    Object.keys(panels).forEach(function (slug) {
+      practiceControls(slug, fw).forEach(function (li) {
+        total += 1;
+        var c = state.controls[li.getAttribute("data-control")];
+        if (c && c.s !== null) {
+          sum += c.s;
+          scored += 1;
+        }
+      });
+    });
+    return { avg: scored ? sum / scored : null, scored: scored, total: total };
+  }
+
+  function lineSummary(fw) {
+    var st = lineStats(fw);
+    var score = st.avg === null ? "not scored" : "avg " + fmt(st.avg);
+    if (fw === "all") return score + " · " + st.scored + " of " + st.total + " controls scored";
+    return score + " on the " + st.total + " P-SSCRM controls that map to it · " + st.scored + " scored";
+  }
+
+  function renderSums() {
+    [].forEach.call(slotList.children, function (li, k) {
+      li.querySelector("[data-sum]").textContent = lineSummary(slots[k]);
+    });
+  }
+
+  // Rebuilt only when the lines change; score changes just update the sums.
+  function renderPicker() {
+    slotList.textContent = "";
+    slots.forEach(function (fw, k) {
+      var li = slotTpl.content.firstElementChild.cloneNode(true);
+      li.className += " is-s" + k;
+      var sel = li.querySelector("select");
+      sel.value = fw;
+      sel.setAttribute("data-slot", k);
+      sel.setAttribute("aria-label", "Line " + (k + 1) + ": show scores for");
+      // A standard can only be on the chart once.
+      [].forEach.call(sel.options, function (o) {
+        o.disabled = o.value !== fw && slots.indexOf(o.value) !== -1;
+      });
+      var rm = li.querySelector("[data-remove-slot]");
+      rm.setAttribute("data-slot", k);
+      rm.hidden = slots.length === 1;
+      rm.setAttribute("aria-label", "Remove " + fwNames[fw] + " from the chart");
+      slotList.appendChild(li);
+    });
+    addBtn.hidden = slots.length >= MAX_SLOTS;
+    document.getElementById("sa-radar-fw-note").hidden = slots.every(function (s) { return s === "all"; });
+    radarPanel.classList.toggle("is-compare", slots.length > 1);
+    renderSums();
+  }
+
+  function setSlots(list) {
+    slots = cleanSlots(list);
+    renderPicker();
+    renderRadar();
+    writeHash();
+  }
+
+  // The address keeps whichever panel was used last, so a view can be bookmarked:
+  // #e-1 for a practice, #radar=all,ssdf for the chart.
+  function radarHash() {
+    return "#radar=" + slots.map(encodeURIComponent).join(",");
+  }
+
+  function writeHash() {
+    var h = !radarPanel.hidden ? radarHash() : openPractice ? "#" + openPractice : "";
+    try { history.replaceState(null, "", h || location.pathname + location.search); } catch (e) {}
+  }
+
+  slotList.addEventListener("change", function (e) {
+    var sel = e.target.closest("select[data-slot]");
+    if (!sel) return;
+    var next = slots.slice();
+    next[+sel.getAttribute("data-slot")] = sel.value;
+    setSlots(next);
+  });
+
+  slotList.addEventListener("click", function (e) {
+    var rm = e.target.closest("[data-remove-slot]");
+    if (!rm) return;
+    var next = slots.slice();
+    next.splice(+rm.getAttribute("data-slot"), 1);
+    setSlots(next);
+    var first = slotList.querySelector("select");
+    if (first) first.focus();
+  });
+
+  addBtn.addEventListener("click", function () {
+    var free = fwOrder.filter(function (k) { return slots.indexOf(k) === -1; });
+    // Prefer a standard over "all" for a new line; "all" is usually already shown.
+    var pick = free.filter(function (k) { return k !== "all"; })[0] || free[0];
+    if (!pick) return;
+    setSlots(slots.concat(pick));
+    var sels = slotList.querySelectorAll("select");
+    if (sels.length) sels[sels.length - 1].focus();
+  });
+
   var SVG_NS = "http://www.w3.org/2000/svg";
   function svgEl(name, attrs) {
     var el = document.createElementNS(SVG_NS, name);
@@ -191,92 +337,193 @@
     return el;
   }
 
+  function radarPoint(i, v, r) {
+    var a = (-Math.PI / 2) + (2 * Math.PI * i) / tiles.length;
+    return [Math.cos(a) * 100 * v * (r || 1), Math.sin(a) * 100 * v * (r || 1)];
+  }
+
+  // stats[k][i] = practiceStats for line k, practice i (total 0 = not in that standard).
+  function radarStats() {
+    return slots.map(function (fw) {
+      return tiles.map(function (t) { return practiceStats(t.getAttribute("data-practice"), fw); });
+    });
+  }
+
+  function cellText(st) {
+    return st.total === 0 ? "n/a" : st.avg === null ? "–" : fmt(st.avg);
+  }
+
   function renderRadar() {
-    var svg = document.getElementById("sa-radar-svg");
+    var svg = radarSvg;
     var list = document.getElementById("sa-radar-list");
-    var R = 100;
-    var n = tiles.length;
+    var table = document.getElementById("sa-radar-table");
+    var compare = slots.length > 1;
+    var stats = radarStats();
     svg.textContent = "";
     list.textContent = "";
+    table.textContent = "";
+    list.hidden = compare;
+    table.hidden = !compare;
     hideTip();
-
-    function point(i, v, r) {
-      var a = (-Math.PI / 2) + (2 * Math.PI * i) / n;
-      return [Math.cos(a) * R * v * (r || 1), Math.sin(a) * R * v * (r || 1)];
-    }
+    renderSums();
 
     [0.25, 0.5, 0.75, 1].forEach(function (ring) {
-      var pts = tiles.map(function (_, i) { return point(i, ring).join(","); }).join(" ");
+      var pts = tiles.map(function (_, i) { return radarPoint(i, ring).join(","); }).join(" ");
       svg.appendChild(svgEl("polygon", { points: pts, "class": "sa-radar-grid" }));
     });
     tiles.forEach(function (_, i) {
-      var p = point(i, 1);
+      var p = radarPoint(i, 1);
       svg.appendChild(svgEl("line", { x1: 0, y1: 0, x2: p[0], y2: p[1], "class": "sa-radar-grid" }));
     });
 
-    var values = tiles.map(function (t) {
-      var st = practiceStats(t.getAttribute("data-practice"));
-      return { tile: t, avg: st.avg, scored: st.scored, total: st.total };
+    // A line only passes through the practices its standard maps to, so a
+    // practice outside the standard is skipped rather than drawn as 0.
+    stats.forEach(function (row, k) {
+      var pts = [];
+      row.forEach(function (st, i) {
+        if (st.total) pts.push(radarPoint(i, st.avg === null ? 0 : st.avg).join(","));
+      });
+      svg.appendChild(svgEl("polygon", { points: pts.join(" "), "class": "sa-radar-area is-s" + k }));
     });
-    var area = values.map(function (v, i) { return point(i, v.avg === null ? 0 : v.avg).join(","); }).join(" ");
-    svg.appendChild(svgEl("polygon", { points: area, "class": "sa-radar-area" }));
 
-    values.forEach(function (v, i) {
-      var group = v.tile.getAttribute("data-group");
-      var code = v.tile.getAttribute("data-code");
-      var partial = v.avg !== null && v.scored < v.total;
-      var lp = point(i, 1, 1.13);
+    tiles.forEach(function (tile, i) {
+      var group = tile.getAttribute("data-group");
+      var inAny = stats.some(function (row) { return row[i].total > 0; });
+      var lp = radarPoint(i, 1, 1.13);
 
-      // One group per practice so the tooltip works over its label, axis end and dot.
+      // One group per practice so the tooltip works over its label, axis end and dots.
       var g = svgEl("g", { "data-i": i });
-      var a = point(i, 0.9);
-      var b = point(i, 1.2);
+      var a = radarPoint(i, 0.9);
+      var b = radarPoint(i, 1.2);
       g.appendChild(svgEl("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], "class": "sa-radar-hit" }));
       var label = svgEl("text", {
-        x: lp[0], y: lp[1], "class": "sa-radar-label sa-radar-label-" + group,
+        x: lp[0], y: lp[1], "class": "sa-radar-label sa-radar-label-" + group + (inAny ? "" : " is-off"),
         "text-anchor": Math.abs(lp[0]) < 6 ? "middle" : lp[0] > 0 ? "start" : "end",
         "dominant-baseline": "middle"
       });
-      label.textContent = code;
+      label.textContent = tile.getAttribute("data-code");
       g.appendChild(label);
-      if (v.avg !== null) {
-        var dp = point(i, v.avg);
+      stats.forEach(function (row, k) {
+        var st = row[i];
+        if (!st.total || st.avg === null) return;
+        var dp = radarPoint(i, st.avg);
         // Dots near the centre crowd each other, so only the rest get their own hit area.
-        if (v.avg >= 0.25) g.appendChild(svgEl("circle", { cx: dp[0], cy: dp[1], r: 5, "class": "sa-radar-hit" }));
-        g.appendChild(svgEl("circle", { cx: dp[0], cy: dp[1], r: 3, "class": "sa-radar-dot sa-radar-dot-" + group + (partial ? " is-partial" : "") }));
-      }
+        if (st.avg >= 0.25) g.appendChild(svgEl("circle", { cx: dp[0], cy: dp[1], r: 5, "class": "sa-radar-hit" }));
+        // One line keeps the Group colours; several lines each get their own colour.
+        var cls = compare ? "is-s" + k : "sa-radar-dot-" + group;
+        g.appendChild(svgEl("circle", { cx: dp[0], cy: dp[1], r: 3, "class": "sa-radar-dot " + cls + (st.scored < st.total ? " is-partial" : "") }));
+      });
       svg.appendChild(g);
+    });
 
+    if (compare) renderTable(stats);
+    else renderList(stats[0], slots[0]);
+  }
+
+  // A practice's code badge, linking to it on the Framework page (same link as its panel's badge).
+  function practiceLink(tile) {
+    var a = document.createElement("a");
+    var src = panels[tile.getAttribute("data-practice")].querySelector(".sa-code-link");
+    a.className = "code-badge sa-code-link";
+    a.href = src.getAttribute("href");
+    a.title = src.title;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = tile.getAttribute("data-code");
+    return a;
+  }
+
+  function renderList(row, fw) {
+    var list = document.getElementById("sa-radar-list");
+    tiles.forEach(function (tile, i) {
+      var st = row[i];
+      var group = tile.getAttribute("data-group");
+      var partial = st.avg !== null && st.scored < st.total;
       var li = document.createElement("li");
       li.className = "fw-group-" + group;
-      var badge = document.createElement("span");
-      badge.className = "code-badge";
-      badge.textContent = code;
+      var badge = practiceLink(tile);
       var name = document.createElement("span");
       name.className = "sa-radar-name";
-      name.textContent = v.tile.getAttribute("data-title");
+      name.textContent = tile.getAttribute("data-title");
       if (partial) {
         var part = document.createElement("small");
-        part.textContent = v.scored + " of " + v.total + " controls scored";
+        part.textContent = st.scored + " of " + st.total + (fw === "all" ? "" : " mapped") + " controls scored";
         name.appendChild(part);
       }
       var score = document.createElement("span");
-      score.className = "sa-radar-val" + (v.avg === null ? " is-empty" : "");
-      score.textContent = v.avg === null ? "not scored" : fmt(v.avg);
+      score.className = "sa-radar-val" + (st.avg === null ? " is-empty" : "");
+      score.textContent = st.total === 0 ? "not in this standard" : st.avg === null ? "not scored" : fmt(st.avg);
       li.appendChild(badge);
       li.appendChild(name);
-      if (v.avg !== null) {
+      if (st.avg !== null) {
         var bar = document.createElement("span");
         bar.className = "sa-radar-bar";
         bar.setAttribute("aria-hidden", "true");
         var fill = document.createElement("i");
-        fill.style.width = Math.round(v.avg * 100) + "%";
+        fill.style.width = Math.round(st.avg * 100) + "%";
         bar.appendChild(fill);
         li.appendChild(bar);
       }
       li.appendChild(score);
       list.appendChild(li);
     });
+  }
+
+  // Several lines: one column per line, so the practices compare across a row.
+  function renderTable(stats) {
+    var wrap = document.getElementById("sa-radar-table");
+    var tbl = document.createElement("table");
+    tbl.className = "sa-radar-cmp";
+    var cap = document.createElement("caption");
+    cap.className = "visually-hidden";
+    cap.textContent = "Average score per practice for each line on the chart";
+    tbl.appendChild(cap);
+    var head = tbl.createTHead().insertRow();
+    var th0 = document.createElement("th");
+    th0.scope = "col";
+    th0.textContent = "Practice";
+    head.appendChild(th0);
+    slots.forEach(function (fw, k) {
+      var th = document.createElement("th");
+      th.scope = "col";
+      th.className = "is-s" + k;
+      var sw = document.createElement("i");
+      sw.className = "sa-radar-swatch";
+      sw.setAttribute("aria-hidden", "true");
+      th.appendChild(sw);
+      th.appendChild(document.createTextNode(fw === "all" ? "All" : fwNames[fw]));
+      head.appendChild(th);
+    });
+    var body = tbl.createTBody();
+    tiles.forEach(function (tile, i) {
+      var tr = body.insertRow();
+      tr.className = "fw-group-" + tile.getAttribute("data-group");
+      var th = document.createElement("th");
+      th.scope = "row";
+      var badge = practiceLink(tile);
+      th.appendChild(badge);
+      th.appendChild(document.createTextNode(" " + tile.getAttribute("data-title")));
+      tr.appendChild(th);
+      stats.forEach(function (row) {
+        var st = row[i];
+        var td = tr.insertCell();
+        td.textContent = cellText(st);
+        if (st.total === 0) {
+          td.className = "is-empty";
+          td.title = "Not in this standard";
+        } else if (st.avg === null) {
+          td.className = "is-empty";
+          td.title = "Not scored yet";
+        } else if (st.scored < st.total) {
+          td.title = st.scored + " of " + st.total + " controls scored";
+        }
+      });
+    });
+    wrap.appendChild(tbl);
+    var key = document.createElement("p");
+    key.className = "sa-radar-note";
+    key.textContent = "n/a = not in this standard · – = not scored yet";
+    wrap.appendChild(key);
   }
 
   // Small tooltip over a practice's label, axis end or dot.
@@ -289,9 +536,13 @@
     if (!radarTip.hidden && radarTip.getAttribute("data-i") === i) return;
     radarTip.setAttribute("data-i", i);
     var tile = tiles[+i];
-    var st = practiceStats(tile.getAttribute("data-practice"));
-    radarTip.textContent = tile.getAttribute("data-code") + " " + tile.getAttribute("data-title") + " \u00b7 " +
-      (st.avg === null ? "not scored" : fmt(st.avg)) + " \u00b7 " + st.scored + "/" + st.total + " scored";
+    var slug = tile.getAttribute("data-practice");
+    var parts = slots.map(function (fw) {
+      var st = practiceStats(slug, fw);
+      var val = st.total === 0 ? "not in this standard" : (st.avg === null ? "not scored" : fmt(st.avg)) + " · " + st.scored + "/" + st.total + " scored";
+      return slots.length > 1 || fw !== "all" ? (fw === "all" ? "All" : fwNames[fw]) + " " + val : val;
+    });
+    radarTip.textContent = tile.getAttribute("data-code") + " " + tile.getAttribute("data-title") + " · " + parts.join(" · ");
     radarTip.hidden = false;
 
     // Above the practice's axis end, kept inside the chart box.
@@ -331,7 +582,7 @@
       panel.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" });
       try { history.replaceState(null, "", "#" + slug); } catch (e) {}
     } else {
-      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+      writeHash();
     }
   }
 
@@ -339,7 +590,9 @@
     radarPanel.hidden = !open;
     radarBtn.setAttribute("aria-expanded", open ? "true" : "false");
     radarBtn.textContent = open ? "Hide radar chart" : "View radar chart";
+    writeHash();
     if (open) {
+      renderPicker();
       renderRadar();
       var smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       radarPanel.scrollIntoView({ block: "nearest", behavior: smooth ? "smooth" : "auto" });
@@ -607,4 +860,8 @@
   var hash = "";
   try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) {}
   if (hash && hasPanel(hash)) showPractice(hash);
+  else if (hash === "radar" || hash.indexOf("radar=") === 0) {
+    slots = cleanSlots(hash.slice(6).split(","));
+    setRadar(true);
+  }
 })();

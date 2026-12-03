@@ -50,6 +50,12 @@
   --role-ink: #52525B;
   --mitre: #B3261E;
   --mitre-tint: #FBEAE9;
+  /* Self-assessment radar lines: neutral when alone; when compared, three hues
+     chosen to stay distinct with red-green and blue-yellow colour blindness */
+  --sa-s0: #656D74;
+  --sa-s0-cmp: #9A7B00;
+  --sa-s1: #1F78C8;
+  --sa-s2: #D1006B;
 
   --font-display: 'Space Grotesk', 'Segoe UI', sans-serif;
   --font-body: 'Inter', 'Segoe UI', sans-serif;
@@ -93,6 +99,10 @@
   --role-ink: #C4C4CC;
   --mitre: #F28B82;
   --mitre-tint: #33191A;
+  --sa-s0: #9AA5AE;
+  --sa-s0-cmp: #F0E442;
+  --sa-s1: #4DA3FF;
+  --sa-s2: #CC79A7;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { @include dark-palette; }
@@ -1586,6 +1596,10 @@ a.attck-flow-node:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .sa-panel.hide-scored .sa-control[data-scored="true"]:not(.is-active) { display: none; }
 .sa-control-row { display: flex; align-items: center; gap: 0.55rem; padding: 0.45rem 0.8rem; flex-wrap: wrap; }
 .sa-control-row .code-badge { font-size: 0.72em; }
+/* Code badges in a practice panel link to that item on the Framework page */
+a.sa-code-link { text-decoration: none; }
+a.sa-code-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+a.sa-code-link:focus-visible { outline: 2px solid var(--sa-c, var(--accent)); outline-offset: 2px; }
 .fw-group-g .sa-control-row .code-badge,
 .fw-group-p .sa-control-row .code-badge,
 .fw-group-e .sa-control-row .code-badge,
@@ -1658,7 +1672,33 @@ circle.sa-radar-hit { fill: transparent; pointer-events: all; }
 }
 .sa-radar-tip[hidden] { display: none; }
 .sa-radar-grid { fill: none; stroke: var(--border); stroke-width: 1; }
-.sa-radar-area { fill: var(--text); fill-opacity: 0.07; stroke: var(--text-muted); stroke-width: 1.5; stroke-linejoin: round; }
+.sa-radar-area { fill: var(--line); fill-opacity: 0.07; stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+/* Radar lines: one alone stays neutral; compared, each gets its own colour */
+.sa-radar .is-s0 { --line: var(--sa-s0); }
+.sa-radar.is-compare .is-s0 { --line: var(--sa-s0-cmp); }
+.sa-radar .is-s1 { --line: var(--sa-s1); }
+.sa-radar .is-s2 { --line: var(--sa-s2); }
+.sa-radar.is-compare .sa-radar-area { fill-opacity: 0.05; stroke-width: 2; }
+.sa-radar-dot.is-s0, .sa-radar-dot.is-s1, .sa-radar-dot.is-s2 { --dot: var(--line); }
+.sa-radar-label.is-off { opacity: 0.35; }
+.sa-radar-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.7rem 1rem 0; }
+.sa-radar-slots { display: flex; flex-direction: column; gap: 0.35rem; flex: 1 1 100%; margin: 0; padding: 0; list-style: none; }
+.sa-radar-slot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; font-size: 0.85rem; }
+.sa-radar-slot select { font: inherit; padding: 0.2rem 0.4rem; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+.sa-radar-slot-sum { flex: 1 1 12rem; color: var(--text-muted); font-size: 0.8rem; }
+.sa-radar-slot [data-remove-slot][hidden] { display: none; }
+.sa-radar-swatch { display: inline-block; flex-shrink: 0; width: 18px; height: 4px; border-radius: 2px; background: var(--line); vertical-align: middle; }
+#sa-radar-add[hidden] { display: none; }
+.sa-radar-table-wrap[hidden] { display: none; }
+.sa-radar-cmp { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.sa-radar-cmp th, .sa-radar-cmp td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--border); text-align: right; }
+.sa-radar-cmp thead th { font-size: 0.78rem; white-space: nowrap; }
+.sa-radar-cmp thead th .sa-radar-swatch { width: 16px; margin-right: 0.3rem; }
+.sa-radar-cmp th:first-child { text-align: left; font-weight: 400; }
+.sa-radar-cmp tbody th .code-badge { font-size: 0.72em; }
+.sa-radar-cmp td { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sa-radar-cmp td.is-empty { font-weight: 400; color: var(--text-muted); }
+.sa-radar-table-wrap .sa-radar-note { margin-top: 0.5rem; }
 .sa-radar-label { font-family: var(--font-mono); font-size: 9px; font-weight: 600; fill: var(--text-muted); }
 .sa-radar-label-g { fill: var(--group-g-ink); }
 .sa-radar-label-p { fill: var(--group-p-ink); }
@@ -1707,5 +1747,9 @@ circle.sa-radar-hit { fill: transparent; pointer-events: all; }
   .sa-panel-head .sa-panel-avg { order: 3; flex-basis: 100%; margin-right: 0; }
   .sa-panel-head [data-toggle-note] { order: 4; }
   .sa-panel-head [data-hide-scored] { order: 5; }
+  /* each radar line: swatch, picker and remove on one row, its summary below */
+  .sa-radar-slot select { flex: 1 1 0; min-width: 0; }
+  .sa-radar-slot [data-remove-slot] { order: 2; }
+  .sa-radar-slot-sum { order: 3; flex-basis: 100%; padding-left: calc(18px + 0.6rem); }
 }
 .sa-radar .sa-panel-head { background: var(--bg); }

@@ -71,7 +71,7 @@ exercise with no official score; for a formal, interview-based assessment see
       {% assign pcontrols = site.controls | where: "practice", practice.slug | sort: "weight" %}
       <section class="sa-panel fw-group-{{ group.slug }}" id="sa-panel-{{ practice.slug }}" data-practice="{{ practice.slug }}" aria-labelledby="sa-panel-{{ practice.slug }}-title" hidden>
         <div class="sa-panel-head">
-          <h2 id="sa-panel-{{ practice.slug }}-title"><span class="code-badge">{{ practice.code }}</span> {{ practice.title }}</h2>
+          <h2 id="sa-panel-{{ practice.slug }}-title"><a class="code-badge sa-code-link" href="{{ "/framework/" | relative_url }}#{{ practice.slug }}" target="_blank" rel="noopener" title="See {{ practice.code }} in the framework (opens in a new tab)">{{ practice.code }}</a> {{ practice.title }}</h2>
           <span class="sa-panel-avg" data-avg></span>
           <button type="button" class="sa-icon-btn" data-toggle-note="practice" aria-expanded="false" aria-label="Note on {{ practice.title | escape }}" title="Note on this practice">{% include icon.html name="note" %}</button>
           <button type="button" class="sa-text-btn" data-hide-scored aria-pressed="false">Hide scored</button>
@@ -83,9 +83,9 @@ exercise with no official score; for a formal, interview-based assessment see
         </div>
         <ul class="sa-controls">
           {% for control in pcontrols %}
-            <li class="sa-control" data-control="{{ control.slug }}" data-code="{{ control.code }}">
+            <li class="sa-control" data-control="{{ control.slug }}" data-code="{{ control.code }}" data-fw="{% for fw in control.frameworks %}{{ fw[0] }} {% endfor %}">
               <div class="sa-control-row">
-                <span class="code-badge">{{ control.code }}</span>
+                <a class="code-badge sa-code-link" href="{{ "/framework/" | relative_url }}#{{ control.slug }}" target="_blank" rel="noopener" title="See {{ control.code }} in the framework (opens in a new tab)">{{ control.code }}</a>
                 <span class="sa-control-title">{{ control.title }}</span>
                 <fieldset class="sa-scale">
                   <legend class="visually-hidden">Your score for {{ control.code }} {{ control.title }}</legend>
@@ -106,7 +106,7 @@ exercise with no official score; for a formal, interview-based assessment see
                   <p class="fw-label">Assessment questions</p>
                   <ul>{% for q in control.questions %}<li>{{ q.text }}</li>{% endfor %}</ul>
                 {% endif %}
-                <p><a href="{{ "/framework/" | relative_url }}#{{ control.slug }}">See {{ control.code }} in the framework</a></p>
+                <p><a href="{{ "/framework/" | relative_url }}#{{ control.slug }}" target="_blank" rel="noopener">See {{ control.code }} in the framework<span class="visually-hidden"> (opens in a new tab)</span></a></p>
               </div>
             </li>
           {% endfor %}
@@ -121,6 +121,22 @@ exercise with no official score; for a formal, interview-based assessment see
       <span class="sa-panel-avg">average score per practice</span>
       <button type="button" class="sa-icon-btn" data-close aria-label="Close" title="Close">&times;</button>
     </div>
+    <div class="sa-radar-pick" id="sa-radar-pick">
+      <ol class="sa-radar-slots" id="sa-radar-slots" aria-label="Lines on the chart"></ol>
+      <button type="button" class="sa-text-btn" id="sa-radar-add">+ Compare a standard</button>
+    </div>
+    <template id="sa-radar-slot">
+      <li class="sa-radar-slot">
+        <i class="sa-radar-swatch" aria-hidden="true"></i>
+        <select aria-label="Show scores for">
+          <option value="all">All P-SSCRM controls</option>
+          {% for fw in site.data.frameworks %}{% if fw[0] != "p-sscrm" %}{% assign fw_key = fw[0] %}{% assign fw_n = 0 %}{% for c in site.controls %}{% if c.frameworks[fw_key] %}{% assign fw_n = fw_n | plus: 1 %}{% endif %}{% endfor %}{% if fw_n > 0 %}
+          <option value="{{ fw_key }}" title="{{ fw[1].full_name | escape }}">{{ fw[1].name }}</option>{% endif %}{% endif %}{% endfor %}
+        </select>
+        <span class="sa-radar-slot-sum" data-sum></span>
+        <button type="button" class="sa-icon-btn" data-remove-slot aria-label="Remove this line" title="Remove">&times;</button>
+      </li>
+    </template>
     <div class="sa-radar-body">
       <div class="sa-radar-fig">
         <svg id="sa-radar-svg" class="sa-radar-svg" viewBox="-150 -140 300 280" role="img" aria-label="Radar chart of your average score for each practice"></svg>
@@ -132,7 +148,9 @@ exercise with no official score; for a formal, interview-based assessment see
       </div>
       <div>
         <p class="sa-radar-note">Practices with no scored controls sit at the centre and are marked "not scored".</p>
+        <p class="sa-radar-note" id="sa-radar-fw-note" hidden>For a standard, each practice averages only the P-SSCRM controls that map to it; practices with none are marked "not in this standard". A mapping shows the two cover related ground, not that meeting one meets the other, so this is not a compliance score.</p>
         <ul class="sa-radar-list" id="sa-radar-list"></ul>
+        <div class="sa-radar-table-wrap" id="sa-radar-table" hidden></div>
       </div>
     </div>
   </section>
